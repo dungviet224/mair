@@ -1,0 +1,19 @@
+{
+    "verbose": false,
+    "ignore": [
+        "storage/",
+        "storage/**/*",
+        "node_modules/**/*",
+        "frontend/**/*",
+        "**/*.log",
+        "**/*.json",
+        "**/*.toml",
+        "package.json",
+        "package-lock.json"
+    ],
+    "watch": [
+        "src/"
+    ],
+    "ext": "js,mjs,cjs",
+    "legacyWatch": false
+}

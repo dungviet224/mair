@@ -1,0 +1,210 @@
+Đây là tài liệu quy hoạch toàn diện để xây dựng hệ thống quản lý Server Minecraft tự host, hỗ trợ Modpack và chơi chéo nền tảng (Cross-play), sử dụng Playit.gg để public mạng.
+
+GIAI ĐOẠN 1: THIẾT KẾ KIẾN TRÚC & CÔNG NGHỆ
+
+1.1. Mục tiêu sản phẩm
+
+Xây dựng một Web Panel chạy trên máy tính cá nhân (hoặc VPS) cho phép:
+
+Quản lý: Bật/tắt server, xem log, nhập lệnh qua web.
+
+Mạng: Người chơi kết nối từ xa không cần mở port (NAT Loopback/Port Forwarding) nhờ Playit.gg.
+
+Đa dạng: Hỗ trợ mọi loại server (Vanilla, Forge, Fabric, Paper).
+
+Đa nền tảng: Java PC và Bedrock (Điện thoại/Console) chơi chung.
+
+1.2. Tech Stack (Công nghệ sử dụng)
+
+Môi trường: Node.js (Runtime chính), Java (Chạy game).
+
+Backend: Express.js (API) + Socket.io (Realtime Log).
+
+Frontend: ReactJS + TailwindCSS (Giao diện).
+
+Database: LowDB (JSON file) hoặc SQLite (Lưu config server, user).
+
+Network: Playit.gg Agent (Binary).
+
+Proxy Game: GeyserMC + Floodgate.
+
+1.3. Sơ đồ luồng dữ liệu (Data Flow)
+
+[Web Browser] <--(WebSocket)--> [Node.js Backend] <--(StdIO)--> [Minecraft Java Process]
+                                        |                               ^
+                                   (Quản lý)                            | (TCP)
+                                        v                               |
+                                  [Playit Agent] <--(Tunnel)--> [Internet Players]
+                                        ^                               |
+                                        | (UDP Tunnel)                  | (UDP)
+                                  [Geyser Proxy] <----------------[Bedrock Players]
+
+
+GIAI ĐOẠN 2: PHÁT TRIỂN BACKEND (CORE SYSTEM)
+
+2.1. Module Quản lý Tiến trình (Process Manager)
+
+Nhiệm vụ: Thay vì dùng Docker, module này dùng child_process.spawn để chạy trực tiếp file .jar game và file binary của playit.
+
+Chức năng:
+
+spawnServer(ram, jarPath): Khởi chạy server với RAM tùy chỉnh.
+
+killServer(): Gửi tín hiệu SIGKILL nếu server treo.
+
+writeCommand(cmd): Gửi lệnh vào stdin của server.
+
+2.2. Module Stream Log (Realtime I/O)
+
+Nhiệm vụ: Đọc dữ liệu từ stdout của Minecraft và bắn về Frontend ngay lập tức.
+
+Xử lý:
+
+Lắng nghe sự kiện data từ process.
+
+Emit qua Socket.io: socket.emit('log', line).
+
+Lưu buffer 100 dòng log cuối cùng vào biến nhớ để khi F5 trang web không bị mất log cũ.
+
+2.3. API Hệ thống File (File Manager)
+
+Nhiệm vụ: Cho phép chỉnh sửa config game từ web.
+
+Endpoint:
+
+GET /api/files/list: Duyệt thư mục.
+
+POST /api/files/read: Đọc nội dung file text (properties, yml, json).
+
+POST /api/files/save: Lưu nội dung sửa đổi.
+
+GIAI ĐOẠN 3: PHÁT TRIỂN GAME LOGIC (MODS & CROSS-PLAY)
+
+3.1. Module Modpack (Forge/Fabric)
+
+Phát hiện Loader: Tự động quét thư mục để tìm file chạy:
+
+Vanilla/Paper: Tìm server.jar.
+
+Fabric: Tìm fabric-server-launch.jar.
+
+Forge: Tìm file run.bat (Windows) hoặc run.sh (Linux) và thư mục libraries.
+
+Quản lý file Mod: API upload file .jar vào thư mục /mods.
+
+3.2. Module Cross-play (Geyser Integration)
+
+Tự động hóa:
+
+Tải Geyser-Spigot.jar (hoặc bản Fabric) về folder plugins/mods.
+
+Tải Floodgate.jar (để bypass bản quyền cho Bedrock).
+
+Tự động sửa config Geyser để lắng nghe port UDP cục bộ (ví dụ: 19132).
+
+Lưu ý: Backend cần logic để check xem server đang chạy loại gì (Spigot hay Fabric) để tải đúng phiên bản Geyser.
+
+GIAI ĐOẠN 4: TÍCH HỢP MẠNG (PLAYIT.GG)
+
+4.1. Playit Agent Wrapper
+
+Backend sẽ chạy file playit-agent dưới dạng child process ngầm.
+
+Auto-Claim: Lần đầu chạy, Playit sẽ in ra 1 đường link "Claim URL" vào log. Backend cần bắt (regex) đường link này và hiện lên Web Panel để admin click vào xác nhận.
+
+4.2. Dual Tunnel Setup (Quan trọng)
+
+Cần cấu hình 2 đường hầm (Tunnel) trên Playit.gg:
+
+Tunnel Java: Map port local 25565 (TCP) -> Ra một domain public (vd: sv.playit.gg).
+
+Tunnel Bedrock: Map port local 19132 (UDP) -> Ra một domain/port public (vd: sv.playit.gg:12345).
+
+GIAI ĐOẠN 5: PHÁT TRIỂN FRONTEND (DASHBOARD)
+
+5.1. Giao diện Terminal
+
+Sử dụng thư viện xterm.js để tạo giao diện console nền đen chữ trắng giống hệt CMD.
+
+Hỗ trợ mã màu ANSI (Minecraft log có màu) để hiển thị đẹp mắt.
+
+5.2. Giao diện Mod Manager
+
+Bảng danh sách file trong /mods.
+
+Nút gạt (Toggle) để đổi tên file .jar thành .disabled (tắt mod mà không cần xóa).
+
+5.3. Khu vực thông tin kết nối
+
+Hiển thị rõ ràng 2 dòng địa chỉ để người chơi không nhầm lẫn:
+
+🖥️ Java IP: abc.playit.gg
+
+📱 Bedrock IP: abc.playit.gg | Port: 15832
+
+GIAI ĐOẠN 6: QUY TRÌNH VẬN HÀNH (DEPLOYMENT)
+
+Đây là các bước người dùng cuối (User) sẽ làm khi sử dụng phần mềm này:
+
+Cài đặt:
+
+Cài Node.js và Java (JDK 17/21).
+
+Tải source code Web Panel về máy.
+
+Chạy npm install và npm start.
+
+Khởi tạo Server:
+
+Truy cập localhost:3000.
+
+Tạo Server mới -> Chọn loại (VD: Paper 1.20.4).
+
+Bấm "Start" -> Server tự tải file jar về.
+
+Setup Mạng:
+
+Panel tự chạy Playit Agent.
+
+User click link "Link Playit Account" hiện trên Dashboard.
+
+Tạo 2 tunnel trên web Playit (1 TCP cho Java, 1 UDP cho Bedrock).
+
+Cài đặt Mod/Plugin:
+
+Vào tab "Mods", kéo thả file mod vào.
+
+Vào tab "Settings", bật "Cross-play" để tự tải Geyser.
+
+Chơi:
+
+Gửi IP cho bạn bè và chiến.
+
+7. CẤU TRÚC THƯ MỤC DỰ ÁN (Project Structure)
+
+minecraft-web-host/
+├── backend/
+│   ├── src/
+│   │   ├── core/
+│   │   │   ├── process_manager.js  (Quản lý tiến trình MC)
+│   │   │   ├── playit_wrapper.js   (Quản lý Playit)
+│   │   │   └── geyser_installer.js (Logic tải Geyser)
+│   │   ├── routes/                 (API Express)
+│   │   ├── socket/                 (Socket.io events)
+│   │   └── index.js
+│   ├── storage/
+│   │   ├── minecraft_server/       (Dữ liệu game nằm ở đây)
+│   │   │   ├── mods/
+│   │   │   ├── plugins/
+│   │   │   └── server.jar
+│   │   └── playit-agent.exe        (Binary mạng)
+│   └── package.json
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── Terminal.jsx
+│   │   │   ├── ModList.jsx
+│   │   │   └── CrossPlayStatus.jsx
+│   │   └── App.jsx
+│   └── package.json
+└── README.md
